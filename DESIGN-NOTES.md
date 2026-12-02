@@ -76,7 +76,7 @@ and why.
 | new `schema` command | — | added; describes the active schema (`--json` too) | discoverability |
 | new `rollup` command | — | added; `rollup BLOCK [--sum FIELD] [--group-by FIELD] [--json]` aggregates a block over a filtered set (count + summed int field + per-group breakdown) | schema-agnostic aggregation primitive (the totals view a funding portfolio needs) |
 | MCP `update_ptr_field` / `update_cpe_field` | two block-specific tools | one `librarian_update_block_field(block, field, ...)` | schema-agnostic |
-| ID-shape heuristic (dangling refs) | matched corpus-specific prefixes (`c3lab-`, `ongoing-`, `rejected-`, year) | matches any valid slug that contains a digit | the prefix list was personal data |
+| ID-shape heuristic (dangling refs) | matched a hardcoded list of one corpus's id prefixes and years | matches any valid slug that contains a digit | the prefix list was personal data |
 | contact rolodex | mentioned a specific canonical roster entry | generic `Name (email)` extraction, no special entry | personal data removed |
 
 Read commands keep their original names and core ergonomics. The dispatch table
