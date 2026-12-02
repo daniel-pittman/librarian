@@ -819,7 +819,7 @@ def cmd_validate(ctx: Context, args: list[str]) -> int:
     # Build the exclude set for the dangling-ref scanner: any backticked token
     # that matches a tag-in-use or a file-inventory id is NOT a dangling entry
     # reference and should be suppressed (would otherwise produce false
-    # positives -- a `c3-lab-output` tag mention, a `<file-id>` mention, etc.).
+    # positives -- a `q3-research-output` tag mention, a `<file-id>` mention, etc.).
     tags_in_use: set[str] = set()
     for entry in activities:
         for tag in entry.get("tags") or []:

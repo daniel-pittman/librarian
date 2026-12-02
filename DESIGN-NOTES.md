@@ -68,7 +68,7 @@ and why.
 | `filter --cpe / --no-cpe` | hardcoded `cpe` block | still work as **aliases**; general form is `--has-block / --no-block` | schema-agnostic |
 | `update-nested-field` | whitelist of `ptr.*`/`cpe.*` paths | validates against the active schema instead | the whitelist *was* the hardcoding |
 | `update-notes --section ptr\|cpe` | two hardcoded sections | `--block B --field F`; `--section` kept as a back-compat alias; block defaults to the schema's first block | generalised to any block/text field |
-| `stats` | hardcoded PTR/CPE/C3-lab/tenure counters | iterates the schema's blocks, counts every enum field, sums every int field | schema-driven |
+| `stats` | hardcoded PTR/CPE/lab/tenure counters | iterates the schema's blocks, counts every enum field, sums every int field | schema-driven |
 | `project` | hardcoded per-project tag/keyword tables | generic: tag-match + keyword-match on the project name | the project tables were personal data |
 | `export` CSV columns | fixed `ptr_*`/`cpe_*` columns | core columns + one column per schema enum field | schema-driven |
 | `validate` | hardcoded `_PTR_SUBCATEGORIES` | runs `validate_block` for every schema block on every entry | schema-driven |
@@ -76,7 +76,7 @@ and why.
 | new `schema` command | — | added; describes the active schema (`--json` too) | discoverability |
 | new `rollup` command | — | added; `rollup BLOCK [--sum FIELD] [--group-by FIELD] [--json]` aggregates a block over a filtered set (count + summed int field + per-group breakdown) | schema-agnostic aggregation primitive (the totals view a funding portfolio needs) |
 | MCP `update_ptr_field` / `update_cpe_field` | two block-specific tools | one `librarian_update_block_field(block, field, ...)` | schema-agnostic |
-| ID-shape heuristic (dangling refs) | matched corpus-specific prefixes (`c3lab-`, `ongoing-`, `rejected-`, year) | matches any valid slug that contains a digit | the prefix list was personal data |
+| ID-shape heuristic (dangling refs) | matched a hardcoded list of one corpus's id prefixes and years | matches any valid slug that contains a digit | the prefix list was personal data |
 | contact rolodex | mentioned a specific canonical roster entry | generic `Name (email)` extraction, no special entry | personal data removed |
 
 Read commands keep their original names and core ergonomics. The dispatch table

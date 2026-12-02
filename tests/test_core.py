@@ -138,26 +138,28 @@ def test_scan_dangling_refs_skips_self_and_resolved():
 def test_scan_dangling_refs_excludes_tags():
     """A backticked token that matches a tag-in-use is NOT a dangling entry
     reference and must be suppressed. Without exclusion the slug-plus-digit
-    heuristic would flag tags like `c3-lab-output` as false positives."""
+    heuristic would flag tags like `q3-research-output` as false positives."""
     activities = [
         _entry(
             "2024-01-tagged",
-            tags=["c3-lab-output", "sustainability-hub"],
+            tags=["q3-research-output", "community-garden"],
             description="(empty)",
         ),
         _entry(
             "2024-02-mentions",
-            description="The `c3-lab-output` tag covers this work.",
+            description="The `q3-research-output` tag covers this work.",
         ),
     ]
     ids = {"2024-01-tagged", "2024-02-mentions"}
 
     # Without exclude: false positive on the tag.
     findings = scan_dangling_refs(activities, ids=ids, text_fields=_DESC)
-    assert ("2024-02-mentions", "c3-lab-output", "description") in findings
+    assert ("2024-02-mentions", "q3-research-output", "description") in findings
 
     # With exclude: the tag is suppressed.
-    findings = scan_dangling_refs(activities, ids=ids, text_fields=_DESC, exclude={"c3-lab-output"})
+    findings = scan_dangling_refs(
+        activities, ids=ids, text_fields=_DESC, exclude={"q3-research-output"}
+    )
     assert findings == []
 
 
@@ -188,9 +190,9 @@ def test_scan_dangling_refs_still_catches_real_dangling_when_excluding():
     activities = [
         _entry(
             "2024-01-mixed",
-            tags=["c3-lab-output"],
+            tags=["q3-research-output"],
             description=(
-                "References include a tag `c3-lab-output`, a real entry "
+                "References include a tag `q3-research-output`, a real entry "
                 "`2024-02-resolved`, and a genuinely broken `2099-99-missing`."
             ),
         ),
@@ -201,7 +203,7 @@ def test_scan_dangling_refs_still_catches_real_dangling_when_excluding():
         activities,
         ids=ids,
         text_fields=_DESC,
-        exclude={"c3-lab-output"},
+        exclude={"q3-research-output"},
     )
     # The tag and the resolved entry are not flagged; the genuinely broken
     # reference IS still flagged. That is the key safety property.

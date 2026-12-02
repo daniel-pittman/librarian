@@ -269,8 +269,8 @@ def best_similarity(query_text: str, entry: dict) -> float:
 def tag_kernel(tag: str) -> str:
     """Normalise a tag for case-/separator-variant detection.
 
-    Strips case and every non-alphanumeric character so ``bili-core``,
-    ``BiliCore`` and ``bilicore`` all collapse to the same kernel.
+    Strips case and every non-alphanumeric character so ``data-pipe``,
+    ``DataPipe`` and ``datapipe`` all collapse to the same kernel.
     """
     return re.sub(r"[^a-z0-9]", "", tag.casefold())
 
