@@ -68,7 +68,7 @@ and why.
 | `filter --cpe / --no-cpe` | hardcoded `cpe` block | still work as **aliases**; general form is `--has-block / --no-block` | schema-agnostic |
 | `update-nested-field` | whitelist of `ptr.*`/`cpe.*` paths | validates against the active schema instead | the whitelist *was* the hardcoding |
 | `update-notes --section ptr\|cpe` | two hardcoded sections | `--block B --field F`; `--section` kept as a back-compat alias; block defaults to the schema's first block | generalised to any block/text field |
-| `stats` | hardcoded PTR/CPE/C3-lab/tenure counters | iterates the schema's blocks, counts every enum field, sums every int field | schema-driven |
+| `stats` | hardcoded PTR/CPE/lab/tenure counters | iterates the schema's blocks, counts every enum field, sums every int field | schema-driven |
 | `project` | hardcoded per-project tag/keyword tables | generic: tag-match + keyword-match on the project name | the project tables were personal data |
 | `export` CSV columns | fixed `ptr_*`/`cpe_*` columns | core columns + one column per schema enum field | schema-driven |
 | `validate` | hardcoded `_PTR_SUBCATEGORIES` | runs `validate_block` for every schema block on every entry | schema-driven |
