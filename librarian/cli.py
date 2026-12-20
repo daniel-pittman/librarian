@@ -40,8 +40,11 @@ from .core import (
     _intish,
     best_similarity,
     canonical_name,
+    entry_text,
     extract_contacts,
     filter_entries,
+    match_text,
+    parse_query,
     rename_contact,
     rollup_entries,
     scan_dangling_refs,
@@ -384,10 +387,27 @@ def cmd_search(ctx: Context, args: list[str]) -> int:
     except ValueError as exc:
         print(f"ERROR: {exc}")
         return 1
+    query = parse_query(parsed.query)
+    multi_word = not query.quoted and len(query.words) > 1
+    if multi_word:
+        # Entries holding the query as written rank above those that only
+        # hold its words scattered; sorted() is stable, so input order holds
+        # within each group.
+        results = sorted(results, key=lambda e: query.phrase not in entry_text(e))
     print(f"Found {len(results)} entries matching '{parsed.query}':\n")
     for entry in results:
         print_entry(entry, brief=parsed.brief)
     if not results:
+        if multi_word:
+            # An empty result must never read as "not on record" when the
+            # words are there separately.
+            texts = [entry_text(e) for e in activities]
+            some = sum(1 for t in texts if any(w in t for w in query.words))
+            longest = max(query.words, key=len)
+            print(
+                f"No entry contains all {len(query.words)} words; {some} contain at least "
+                f'one. Try fewer words or one distinctive word, e.g. search "{longest}".'
+            )
         _print_empty_home_hint_if_default(ctx)
 
     # Cross-surface the file inventory: note any inventory files that match.
@@ -928,8 +948,8 @@ def cmd_project(ctx: Context, args: list[str]) -> int:
         for i, e in enumerate(activities)
         if any(project == t.lower() for t in (e.get("tags", []) or []))
     }
-    # Keyword match: the project name appears anywhere in the entry text.
-    keyword_hits = {i for i, e in enumerate(activities) if project in yaml.dump(e).lower()}
+    # Keyword match: every word of the project name appears in the entry text.
+    keyword_hits = {i for i, e in enumerate(activities) if match_text(e, project)}
 
     if broad:
         chosen, label = keyword_hits, "keyword-matched"
@@ -1002,6 +1022,11 @@ def cmd_similar(ctx: Context, args: list[str]) -> int:
     return 0
 
 
+# How many source entries `contact` lists per person in text output before it
+# summarizes the rest; a frequent collaborator can have dozens.
+_CONTACT_SOURCES_SHOWN = 5
+
+
 def cmd_contact(ctx: Context, args: list[str]) -> int:
     """Rolodex lookup over ``Name (email)`` patterns. ``contact <query> | --all``"""
     parser = argparse.ArgumentParser(prog="librarian contact")
@@ -1038,6 +1063,9 @@ def cmd_contact(ctx: Context, args: list[str]) -> int:
     if not matches:
         print(f"No contacts match '{parsed.query or 'filter'}'.")
         return 0
+    # Source titles carry the role a contact plays (co-director, mentee,
+    # reviewer), which a bare id hides from a reader deciding what to open.
+    titles = {e.get("id"): e.get("title", "") or "" for e in activities}
     if parsed.format == "json":
         print(
             json.dumps(
@@ -1047,6 +1075,9 @@ def cmd_contact(ctx: Context, args: list[str]) -> int:
                         "email": email,
                         "name_variants": sorted(info["names"]),
                         "source_entries": info["sources"],
+                        "sources": [
+                            {"id": sid, "title": titles.get(sid, "")} for sid in info["sources"]
+                        ],
                     }
                     for email, name, info in matches
                 ],
@@ -1057,7 +1088,14 @@ def cmd_contact(ctx: Context, args: list[str]) -> int:
     print(f"Found {len(matches)} contact(s):\n")
     for email, name, info in matches:
         print(f"  {name}\n    {email}")
-        print(f"    Sources: {', '.join(info['sources'][:3])}\n")
+        sources = info["sources"]
+        print(f"    Sources ({len(sources)}):")
+        for sid in sources[:_CONTACT_SOURCES_SHOWN]:
+            print(f"      {sid}  {titles.get(sid, '')}".rstrip())
+        hidden = len(sources) - _CONTACT_SOURCES_SHOWN
+        if hidden > 0:
+            print(f"      ... and {hidden} more (--format json lists every source)")
+        print()
     return 0
 
 

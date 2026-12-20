@@ -5,6 +5,8 @@ from __future__ import annotations
 from librarian.core import (
     extract_contacts,
     find_name_mentions,
+    match_text,
+    parse_query,
     rename_contact,
     rollup_entries,
     scan_dangling_refs,
@@ -1186,3 +1188,45 @@ def test_rename_contact_flags_names_the_rolodex_cannot_read_back():
         mention, derived = result.unreadable[0]
         assert mention.status == "change"
         assert derived != new
+
+
+# ---------------------------------------------------------------------------
+# match_text / parse_query
+# ---------------------------------------------------------------------------
+
+
+def test_parse_query_unquoted_splits_words():
+    """An unquoted query becomes its normalized words."""
+    q = parse_query("  Lab   Co-Director ")
+    assert q.words == ("lab", "co-director")
+    assert q.phrase == "lab co-director"
+    assert not q.quoted
+
+
+def test_parse_query_quoted_keeps_phrase():
+    """A double-quoted query must match as one phrase."""
+    q = parse_query('"Example Lab"')
+    assert q.words == ("example lab",)
+    assert q.quoted
+
+
+def test_parse_query_empty_quotes_match_everything():
+    """Empty quotes leave no words, so nothing is required (like an empty query)."""
+    assert parse_query('""').words == ()
+
+
+def test_match_text_words_any_order():
+    """Every word must appear; order and adjacency do not matter."""
+    entry = {"title": "Example Lab (Community Data Lab) - Co-Director"}
+    assert match_text(entry, "co-director example lab")
+    assert match_text(entry, "Example Co-Director")
+    assert not match_text(entry, "example director-co")
+    assert not match_text(entry, '"example co-director"')
+
+
+def test_match_text_long_string_not_split_by_wrapping():
+    """A phrase past yaml's 80-column wrap point still matches as a phrase."""
+    title = "A " + "very " * 16 + "long title naming the Co-Director of the lab"
+    entry = {"title": title}
+    assert match_text(entry, '"co-director of the lab"')
+    assert match_text(entry, '"very long title"')

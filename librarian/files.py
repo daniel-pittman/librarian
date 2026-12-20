@@ -23,6 +23,7 @@ from pathlib import Path
 
 import yaml
 
+from .core import normalize_text, parse_query, text_matches
 from .storage import atomic_replace, write_lock
 
 # Canonical field order for serialised records — keeps files.yaml diffs stable.
@@ -108,16 +109,18 @@ def today_iso() -> str:
 
 
 def search_files(records: list[dict], query: str) -> list[dict]:
-    """Return inventory records whose text fields contain `query`.
+    """Return inventory records whose text fields contain every word of `query`.
 
     Case-insensitive; searches id, title, description, category and path.
+    Words match in any order, and a double-quoted query matches only as that
+    exact phrase, the same rules as entry search (``core.parse_query``).
     """
-    q = query.lower()
+    parsed = parse_query(query)
     out = []
     for r in records:
-        haystack = " ".join(
-            str(r.get(k, "")) for k in ("id", "title", "description", "category", "path")
-        ).lower()
-        if q in haystack:
+        haystack = normalize_text(
+            " ".join(str(r.get(k, "")) for k in ("id", "title", "description", "category", "path"))
+        )
+        if text_matches(haystack, parsed):
             out.append(r)
     return out

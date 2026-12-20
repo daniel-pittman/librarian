@@ -309,6 +309,14 @@ def librarian_search(
 ) -> str:
     """Full-text search across all entries. Use first when asked "is X tracked?".
 
+    Matching is case-insensitive. An entry matches when it contains every
+    word of the query, in any order and anywhere in the entry; entries that
+    hold the query as one phrase rank first. Wrap the query in double quotes
+    to match only that exact phrase. A 0 for several words means no single
+    entry holds them all: retry with one distinctive word before concluding
+    something is not on record. For a person, use ``librarian_contact`` and
+    then ``librarian_get`` on each source entry it lists.
+
     Returns brief rows by default (id, date, title) so a wide query fits
     under the MCP output cap without silently dropping tail results — the
     v1.8.2 fix for issue #38. Follow up with ``librarian_get`` for each id
@@ -515,7 +523,13 @@ def librarian_project(project_name: str, full: bool = False) -> str:
 def librarian_contact(
     query: str | None = None, institution: str | None = None, show_all: bool = False
 ) -> str:
-    """Rolodex lookup over `Name (email)` patterns embedded in descriptions."""
+    """Rolodex lookup over `Name (email)` patterns embedded in descriptions.
+
+    Each contact lists the entries that mention it, with their titles. The
+    contact's role (co-director, collaborator, student) lives in those
+    entries, so open them with ``librarian_get`` before describing the
+    person.
+    """
     if show_all:
         args = ["contact", "--all"]
     elif institution:

@@ -44,14 +44,66 @@ _STOP_WORDS = frozenset(
 )
 
 
-def match_text(entry: dict, query: str) -> bool:
-    """True if `query` appears anywhere in the entry (case-insensitive).
+def normalize_text(text: str) -> str:
+    """Lowercase ``text`` and collapse every run of whitespace to one space.
 
-    The entry is dumped to YAML so the search covers every nested field —
-    title, description, block contents, tags and docs alike.
+    Matching runs on this form so a line break, indentation or a double space
+    can never split a phrase the reader sees as contiguous.
     """
-    text = yaml.dump(entry, default_flow_style=False, allow_unicode=True).lower()
-    return query.lower() in text
+    return " ".join(text.lower().split())
+
+
+def entry_text(entry: dict) -> str:
+    """The searchable text of an entry: its whole YAML dump, normalized.
+
+    Dumping covers every nested field (title, description, block contents,
+    tags and docs alike). ``width`` is unbounded because yaml.dump otherwise
+    wraps long strings at 80 columns and indents the continuation.
+    """
+    dumped = yaml.dump(entry, default_flow_style=False, allow_unicode=True, width=float("inf"))
+    return normalize_text(dumped)
+
+
+class ParsedQuery(NamedTuple):
+    """A search query split into what must match.
+
+    ``phrase`` is the whole normalized query. ``words`` are the terms that
+    must each appear; for a query wrapped in double quotes it holds only the
+    phrase, so the phrase must appear as written.
+    """
+
+    phrase: str
+    words: tuple[str, ...]
+    quoted: bool
+
+
+def parse_query(query: str) -> ParsedQuery:
+    """Parse a free-text query.
+
+    An unquoted query matches when every whitespace-separated word appears,
+    in any order, so a natural multi-word query finds an entry whose words
+    are not adjacent. A query wrapped in double quotes matches only as that
+    exact phrase.
+    """
+    stripped = query.strip()
+    if len(stripped) >= 2 and stripped.startswith('"') and stripped.endswith('"'):
+        phrase = normalize_text(stripped[1:-1])
+        return ParsedQuery(phrase, (phrase,) if phrase else (), True)
+    phrase = normalize_text(stripped)
+    return ParsedQuery(phrase, tuple(phrase.split()), False)
+
+
+def text_matches(text: str, query: ParsedQuery) -> bool:
+    """True when normalized ``text`` holds every word of ``query``."""
+    return all(word in text for word in query.words)
+
+
+def match_text(entry: dict, query: str) -> bool:
+    """True if every word of `query` appears in the entry (case-insensitive).
+
+    See :func:`parse_query` for how words and quoted phrases are matched.
+    """
+    return text_matches(entry_text(entry), parse_query(query))
 
 
 def filter_entries(
