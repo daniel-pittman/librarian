@@ -1198,7 +1198,7 @@ def test_rename_contact_flags_names_the_rolodex_cannot_read_back():
 def test_parse_query_unquoted_splits_words():
     """An unquoted query becomes its normalized words."""
     q = parse_query("  Lab   Co-Director ")
-    assert q.words == ("lab", "co-director")
+    assert q.terms == ("lab", "co-director")
     assert q.phrase == "lab co-director"
     assert not q.quoted
 
@@ -1206,13 +1206,27 @@ def test_parse_query_unquoted_splits_words():
 def test_parse_query_quoted_keeps_phrase():
     """A double-quoted query must match as one phrase."""
     q = parse_query('"Example Lab"')
-    assert q.words == ("example lab",)
+    assert q.terms == ("example lab",)
     assert q.quoted
 
 
+def test_parse_query_mixes_phrases_and_words():
+    """Quoted phrases and bare words combine; each is its own term."""
+    assert parse_query('"Jordan Avery" conference').terms == ("jordan avery", "conference")
+    assert parse_query('"Jordan Avery" "Regional Computing"').terms == (
+        "jordan avery",
+        "regional computing",
+    )
+
+
+def test_parse_query_ignores_stray_quotes():
+    """An unmatched quote is dropped rather than becoming part of a word."""
+    assert parse_query('"Jordan Avery').terms == ("jordan", "avery")
+
+
 def test_parse_query_empty_quotes_match_everything():
-    """Empty quotes leave no words, so nothing is required (like an empty query)."""
-    assert parse_query('""').words == ()
+    """Empty quotes leave no terms, so nothing is required (like an empty query)."""
+    assert parse_query('""').terms == ()
 
 
 def test_match_text_words_any_order():
@@ -1230,3 +1244,31 @@ def test_match_text_long_string_not_split_by_wrapping():
     entry = {"title": title}
     assert match_text(entry, '"co-director of the lab"')
     assert match_text(entry, '"very long title"')
+
+
+def test_match_text_indented_multiline_phrase():
+    """A phrase across a line break matches even when a later line is indented.
+
+    yaml.dump writes such a value double-quoted with literal \\n escapes, which
+    is why the searchable text is built from the values themselves.
+    """
+    entry = {
+        "description": "Mentored three capstone teams this spring.\n  - Team one built a parser\n"
+    }
+    assert match_text(entry, '"spring. - team one"')
+
+
+def test_match_text_apostrophe():
+    """An apostrophe matches as written (yaml.dump would double it)."""
+    entry = {"title": "Keynote: Avery's lab", "description": "Another institution's\nreview.\n"}
+    assert match_text(entry, "avery's")
+    assert match_text(entry, "institution's")
+
+
+def test_match_text_includes_keys_and_scalars():
+    """Block names and non-string values stay searchable."""
+    from datetime import date
+
+    entry = {"date": date(2025, 2, 20), "ptr": {"category": "scholarly", "credits": 8}}
+    assert match_text(entry, "ptr 2025-02-20")
+    assert match_text(entry, "scholarly")

@@ -311,11 +311,13 @@ def librarian_search(
 
     Matching is case-insensitive. An entry matches when it contains every
     word of the query, in any order and anywhere in the entry; entries that
-    hold the query as one phrase rank first. Wrap the query in double quotes
-    to match only that exact phrase. A 0 for several words means no single
-    entry holds them all: retry with one distinctive word before concluding
-    something is not on record. For a person, use ``librarian_contact`` and
-    then ``librarian_get`` on each source entry it lists.
+    hold the query as one phrase rank first. A double-quoted part of the
+    query (``"Jordan Avery" conference``) must appear as written. A 0 for
+    several words means no single entry within the date/changed window holds
+    them all: the output then names a term worth retrying alone, so retry
+    before concluding something is not on record. For a person, use
+    ``librarian_contact`` and then ``librarian_get`` on each source entry it
+    lists.
 
     Returns brief rows by default (id, date, title) so a wide query fits
     under the MCP output cap without silently dropping tail results — the
@@ -521,11 +523,15 @@ def librarian_project(project_name: str, full: bool = False) -> str:
 
 @mcp.tool()
 def librarian_contact(
-    query: str | None = None, institution: str | None = None, show_all: bool = False
+    query: str | None = None,
+    institution: str | None = None,
+    show_all: bool = False,
+    all_sources: bool = False,
 ) -> str:
     """Rolodex lookup over `Name (email)` patterns embedded in descriptions.
 
-    Each contact lists the entries that mention it, with their titles. The
+    Each contact lists the entries that mention it, with their titles: the
+    first five by default, or every one with ``all_sources=True``. The
     contact's role (co-director, collaborator, student) lives in those
     entries, so open them with ``librarian_get`` before describing the
     person.
@@ -538,6 +544,8 @@ def librarian_contact(
         args = ["contact", query]
     else:
         return "ERROR: provide a query, institution, or set show_all=True"
+    if all_sources:
+        args.append("--all-sources")
     return _out(_run_cli(args))
 
 
