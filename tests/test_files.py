@@ -135,6 +135,15 @@ def test_file_search(sandbox):
     assert "curriculum-report-2024" in out
 
 
+def test_file_search_words_in_any_order(sandbox):
+    """file-search matches every word of a query in any order."""
+    out, _, rc = sandbox.run("file-search", "report curriculum")
+    assert rc == 0
+    assert "curriculum-report-2024" in out
+    out, _, rc = sandbox.run("file-search", '"report curriculum"')
+    assert "Found 0 file(s)" in out
+
+
 # ---------------------------------------------------------------------------
 # file-move / file-update / file-rehash
 # ---------------------------------------------------------------------------

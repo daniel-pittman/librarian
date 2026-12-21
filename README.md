@@ -232,8 +232,10 @@ job calls for, with concrete examples and dates" — assembled in minutes,
 because the underlying record already exists and is queryable.
 
 ```bash
-# Find the experience relevant to a posting's keywords:
-librarian search "incident response"
+# Find the experience relevant to a posting's keywords. Every word must
+# appear, in any order; a double-quoted part must appear as written:
+librarian search incident response
+librarian search '"incident response" cloud'
 librarian filter --tag leadership --after 2024-01-01
 librarian export --format json --tag cloud-security
 ```
@@ -267,8 +269,8 @@ collaborate with. Every time a description mentions someone with a two-or-more-w
 indexes the pair and remembers which entry mentioned them (single-token
 mentions are skipped as too noisy to be reliable names). Ask `contact <query>`
 to look someone up by name or email fragment; the result lists the entries where they
-appear (up to three by default — see the note below the example for the full
-list), so you can pivot from "who is Jane?" to "everything I've worked on
+appear, each with its title (up to five by default; see the note below the
+example for the full list), so you can pivot from "who is Jane?" to "everything I've worked on
 with Jane" without running two searches. No manual rolodex curation — it's
 derived purely from the descriptions you already write.
 
@@ -278,12 +280,16 @@ librarian contact garcia
 #
 #   Dr. Maria Garcia
 #     mgarcia@example.edu
-#     Sources: 2024-grant-application, 2025-conference-poster, 2025-coauthored-paper
+#     Sources (3):
+#       2024-grant-application  NSF Grant Application: Secure Data Pipelines
+#       2025-conference-poster  Poster at the Regional Computing Conference
+#       2025-coauthored-paper  Co-authored Paper on Threat Modeling
 ```
 
-The default text output caps the `Sources:` list at three entries per contact.
-Pass `--format json` for the full, untruncated list (useful when a recurring
-collaborator appears in many entries). Browse the whole rolodex with
+The default text output lists five sources per contact and counts the rest
+(`... and 4 more`). Pass `--all-sources` for every one, or `--format json`
+for the full list of id and title pairs (useful when a recurring collaborator
+appears in many entries). Browse the whole rolodex with
 `librarian contact --all`, or filter by any email substring with
 `librarian contact --institution example.edu` to surface everyone at a single
 institution (the flag is name-suggestive of the domain case but matches

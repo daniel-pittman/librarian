@@ -33,6 +33,95 @@ def test_search_cross_surfaces_files(sandbox):
     assert "inventory file(s) also match" in out
 
 
+def test_search_words_in_any_order(sandbox):
+    """A multi-word query matches an entry holding every word, not adjacent."""
+    out, _, rc = sandbox.run("search", "Avery conference reviewer", "--brief")
+    assert rc == 0
+    assert "Found 1 entries" in out
+    assert "2025-02-conference-talk" in out
+
+
+def test_search_phrase_across_line_break(sandbox):
+    """A quoted phrase split by a line break in the description still matches."""
+    # The fixture description breaks the line between "the" and "session".
+    out, _, rc = sandbox.run("search", '"coordinated the session"', "--brief")
+    assert rc == 0
+    assert "2025-02-conference-talk" in out
+
+
+def test_search_mixed_phrase_and_word(sandbox):
+    """A quoted phrase and a bare word in one query each must match."""
+    out, _, rc = sandbox.run("search", '"Jordan Avery" conference', "--brief")
+    assert rc == 0
+    assert "Found 1 entries" in out
+    assert "2025-02-conference-talk" in out
+
+
+def test_search_apostrophe(sandbox):
+    """A word with an apostrophe matches as written."""
+    out, _, rc = sandbox.run("search", "institution's", "--brief")
+    assert rc == 0
+    assert "2026-03-external-review" in out
+
+
+def test_search_quoted_query_is_exact_phrase(sandbox):
+    """A double-quoted query matches only as written."""
+    out, _, rc = sandbox.run("search", '"Avery conference"', "--brief")
+    assert rc == 0
+    assert "Found 0" in out
+    out, _, rc = sandbox.run("search", '"Jordan Avery"', "--brief")
+    assert rc == 0
+    assert "2025-02-conference-talk" in out
+
+
+def test_search_ranks_phrase_hits_first(sandbox):
+    """Entries holding the words as one phrase list before scattered hits."""
+    out, _, rc = sandbox.run("search", "security course", "--brief")
+    assert rc == 0
+    assert "Found 3 entries" in out
+    # In file order the scattered hit (the report) sits between the two
+    # phrase hits; ranking moves it last.
+    assert out.index("2026-04-self-study") < out.index("2024-06-security-curriculum-report")
+    assert out.index("2024-03-intro-security-course") < out.index("2026-04-self-study")
+
+
+def test_search_zero_multiword_prints_hint(sandbox):
+    """A multi-word query with no full match names a term that does match."""
+    out, _, rc = sandbox.run("search", "Avery zzz-nonexistent-zzz")
+    assert rc == 0
+    assert "Found 0" in out
+    assert "No entry contains all 2 terms; 1 contain at least one." in out
+    assert "Try fewer terms, e.g. search avery (1 hit(s))." in out
+
+
+def test_search_zero_hint_without_any_hit_suggests_nothing(sandbox):
+    """When no term matches anywhere, the hint suggests no retry."""
+    out, _, rc = sandbox.run("search", "zzz-one zzz-two")
+    assert "0 contain at least one." in out
+    assert "Try fewer terms" not in out
+
+
+def test_search_zero_hint_respects_date_filter(sandbox):
+    """The hint counts only entries the date filter allows, and says so."""
+    out, _, rc = sandbox.run("search", "Jordan Avery", "--year", "2019")
+    assert rc == 0
+    assert "Found 0" in out
+    assert "No entry within the date/changed filters contains all 2 terms; 0 contain" in out
+
+
+def test_search_file_footer_quotes_query_for_the_shell(sandbox):
+    """The file-search suggestion is one shell-safe argument, phrase intact."""
+    out, _, rc = sandbox.run("search", '"curriculum review"')
+    assert rc == 0
+    assert """file-search '"curriculum review"'""" in out
+
+
+def test_search_zero_single_word_has_no_hint(sandbox):
+    """A one-word miss keeps the plain zero result."""
+    out, _, rc = sandbox.run("search", "zzz-nonexistent-zzz")
+    assert "No entry contains all" not in out
+
+
 def test_get_exact(sandbox):
     """get with an exact id returns the full entry."""
     out, _, rc = sandbox.run("get", "2025-02-conference-talk")
@@ -540,6 +629,72 @@ def test_contact_by_institution(sandbox):
     out, _, rc = sandbox.run("contact", "--institution", "example.net")
     assert rc == 0
     assert "srivera@example.net" in out
+
+
+def test_contact_lists_source_titles(sandbox):
+    """contact shows each source entry's title beside its id."""
+    out, _, rc = sandbox.run("contact", "Jordan")
+    assert rc == 0
+    assert "Sources (1):" in out
+    assert "2025-02-conference-talk  Presented at the Regional Computing Conference" in out
+
+
+def test_contact_json_includes_source_titles(sandbox):
+    """contact --format json pairs every source id with its title."""
+    out, _, rc = sandbox.run("contact", "Jordan", "--format", "json")
+    assert rc == 0
+    record = json.loads(out)[0]
+    assert record["source_entries"] == ["2025-02-conference-talk"]
+    assert record["sources"] == [
+        {
+            "id": "2025-02-conference-talk",
+            "title": "Presented at the Regional Computing Conference",
+        }
+    ]
+
+
+def test_contact_summarizes_sources_past_the_cap(sandbox):
+    """contact never drops sources silently: it counts the ones not shown."""
+    extra = "".join(
+        f"""
+  - id: 2026-0{n}-review-panel-{n}
+    date: '2026-0{n}-01'
+    title: Review panel {n}
+    description: Served with Jordan Avery (javery@example.org) on panel {n}.
+    tags:
+      - service
+"""
+        for n in range(1, 7)
+    )
+    sandbox.activities.write_text(sandbox.activities.read_text() + extra)
+    out, _, rc = sandbox.run("contact", "Jordan")
+    assert rc == 0
+    assert "Sources (7):" in out
+    assert "... and 2 more (--all-sources lists every source)" in out
+    out, _, rc = sandbox.run("contact", "Jordan", "--all-sources")
+    assert "review-panel-6" in out
+    assert "more (--all-sources" not in out
+    out, _, rc = sandbox.run("contact", "Jordan", "--format", "json")
+    assert len(json.loads(out)[0]["sources"]) == 7
+
+
+def test_contact_json_with_date_like_title(sandbox):
+    """A title YAML reads as a date still serializes in contact JSON."""
+    text = sandbox.activities.read_text()
+    old = "title: Presented at the Regional Computing Conference"
+    assert old in text
+    sandbox.activities.write_text(text.replace(old, "title: 2025-02-20"))
+    out, _, rc = sandbox.run("contact", "--all", "--format", "json")
+    assert rc == 0
+    record = next(r for r in json.loads(out) if r["email"] == "javery@example.org")
+    assert record["sources"][0]["title"] == "2025-02-20"
+
+
+def test_project_broad_words_in_any_order(sandbox):
+    """project --broad matches every word of a multi-word name in any order."""
+    out, _, rc = sandbox.run("project", "conference regional", "--broad", "--brief")
+    assert rc == 0
+    assert "2025-02-conference-talk" in out
 
 
 def test_schema_command(sandbox):

@@ -28,6 +28,7 @@ import io
 import json
 import os
 import re
+import shlex
 import sys
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -37,16 +38,21 @@ import yaml
 
 from . import __version__
 from .core import (
+    ParsedQuery,
     _intish,
     best_similarity,
     canonical_name,
+    entry_text,
     extract_contacts,
     filter_entries,
+    match_text,
+    parse_query,
     rename_contact,
     rollup_entries,
     scan_dangling_refs,
     similarity_score,
     tag_kernel,
+    text_matches,
 )
 from .files import (
     load_files,
@@ -366,17 +372,19 @@ def cmd_search(ctx: Context, args: list[str]) -> int:
 
     during_start, during_end = _during_window(parsed.year, parsed.during)
     _, activities = load_activities(ctx.paths.activities)
-    results = filter_entries(
+    # Scope by date and ledger first, then match text within that scope, so
+    # each entry's text is built once and the zero-result hint below counts
+    # only entries the filters allow.
+    scoped = filter_entries(
         activities,
-        query=parsed.query,
         during_start=during_start,
         during_end=during_end,
         after=parsed.after,
         before=parsed.before,
     )
     try:
-        results = _apply_changed_window(
-            results,
+        scoped = _apply_changed_window(
+            scoped,
             changed_since=parsed.changed_since,
             changed_until=parsed.changed_until,
             ledger_path=ctx.paths.ledger,
@@ -384,10 +392,21 @@ def cmd_search(ctx: Context, args: list[str]) -> int:
     except ValueError as exc:
         print(f"ERROR: {exc}")
         return 1
+    query = parse_query(parsed.query)
+    texts = [entry_text(e) for e in scoped]
+    results = [e for e, t in zip(scoped, texts, strict=True) if text_matches(t, query)]
+    if not query.quoted and len(query.terms) > 1:
+        # Entries holding the query as written rank above those that only
+        # hold its words scattered; sorted() is stable, so input order holds
+        # within each group.
+        phrase_hit = {id(e) for e, t in zip(scoped, texts, strict=True) if query.phrase in t}
+        results = sorted(results, key=lambda e: id(e) not in phrase_hit)
     print(f"Found {len(results)} entries matching '{parsed.query}':\n")
     for entry in results:
         print_entry(entry, brief=parsed.brief)
     if not results:
+        if len(query.terms) > 1:
+            _print_partial_match_hint(query, texts, filtered=len(scoped) < len(activities))
         _print_empty_home_hint_if_default(ctx)
 
     # Cross-surface the file inventory: note any inventory files that match.
@@ -395,9 +414,30 @@ def cmd_search(ctx: Context, args: list[str]) -> int:
     if file_hits:
         print(
             f"({file_hits} inventory file(s) also match — run "
-            f'`file-search "{parsed.query}"` to see them.)'
+            f"`file-search {shlex.quote(parsed.query)}` to see them.)"
         )
     return 0
+
+
+def _print_partial_match_hint(query: ParsedQuery, texts: list[str], *, filtered: bool) -> None:
+    """Explain a multi-term search that matched nothing.
+
+    An empty result must never read as "not on record" when the terms are on
+    record separately. Counts cover ``texts``, the entries the search's date
+    and ledger filters allowed; ``filtered`` says some entries were left out.
+    """
+    hits = {term: sum(1 for t in texts if term in t) for term in query.terms}
+    some = sum(1 for t in texts if any(term in t for term in query.terms))
+    scope = " within the date/changed filters" if filtered else ""
+    message = f"No entry{scope} contains all {len(query.terms)} terms; {some} contain at least one."
+    found = [term for term in query.terms if hits[term]]
+    if found:
+        # The term with the fewest hits that still has some is the most
+        # distinctive one worth retrying alone.
+        best = min(found, key=lambda term: hits[term])
+        shown = f'"{best}"' if " " in best else best
+        message += f" Try fewer terms, e.g. search {shlex.quote(shown)} ({hits[best]} hit(s))."
+    print(message)
 
 
 def cmd_get(ctx: Context, args: list[str]) -> int:
@@ -928,8 +968,8 @@ def cmd_project(ctx: Context, args: list[str]) -> int:
         for i, e in enumerate(activities)
         if any(project == t.lower() for t in (e.get("tags", []) or []))
     }
-    # Keyword match: the project name appears anywhere in the entry text.
-    keyword_hits = {i for i, e in enumerate(activities) if project in yaml.dump(e).lower()}
+    # Keyword match: every word of the project name appears in the entry text.
+    keyword_hits = {i for i, e in enumerate(activities) if match_text(e, project)}
 
     if broad:
         chosen, label = keyword_hits, "keyword-matched"
@@ -1002,6 +1042,11 @@ def cmd_similar(ctx: Context, args: list[str]) -> int:
     return 0
 
 
+# How many source entries `contact` lists per person in text output before it
+# summarizes the rest; a frequent collaborator can have dozens.
+_CONTACT_SOURCES_SHOWN = 5
+
+
 def cmd_contact(ctx: Context, args: list[str]) -> int:
     """Rolodex lookup over ``Name (email)`` patterns. ``contact <query> | --all``"""
     parser = argparse.ArgumentParser(prog="librarian contact")
@@ -1009,6 +1054,11 @@ def cmd_contact(ctx: Context, args: list[str]) -> int:
     parser.add_argument("--all", dest="show_all", action="store_true")
     parser.add_argument("--institution")
     parser.add_argument("--format", choices=["text", "json"], default="text")
+    parser.add_argument(
+        "--all-sources",
+        action="store_true",
+        help=f"list every source entry (text output shows {_CONTACT_SOURCES_SHOWN} by default)",
+    )
     parsed = parser.parse_args(args)
 
     if not parsed.query and not parsed.show_all and not parsed.institution:
@@ -1038,6 +1088,11 @@ def cmd_contact(ctx: Context, args: list[str]) -> int:
     if not matches:
         print(f"No contacts match '{parsed.query or 'filter'}'.")
         return 0
+    # Source titles carry the role a contact plays (co-director, mentee,
+    # reviewer), which a bare id hides from a reader deciding what to open.
+    # str(): YAML reads an unquoted title such as 2025-02-20 as a date, which
+    # json.dumps cannot encode.
+    titles = {e.get("id"): str(e.get("title") or "") for e in activities}
     if parsed.format == "json":
         print(
             json.dumps(
@@ -1047,6 +1102,9 @@ def cmd_contact(ctx: Context, args: list[str]) -> int:
                         "email": email,
                         "name_variants": sorted(info["names"]),
                         "source_entries": info["sources"],
+                        "sources": [
+                            {"id": sid, "title": titles.get(sid, "")} for sid in info["sources"]
+                        ],
                     }
                     for email, name, info in matches
                 ],
@@ -1057,7 +1115,15 @@ def cmd_contact(ctx: Context, args: list[str]) -> int:
     print(f"Found {len(matches)} contact(s):\n")
     for email, name, info in matches:
         print(f"  {name}\n    {email}")
-        print(f"    Sources: {', '.join(info['sources'][:3])}\n")
+        sources = info["sources"]
+        print(f"    Sources ({len(sources)}):")
+        shown = sources if parsed.all_sources else sources[:_CONTACT_SOURCES_SHOWN]
+        for sid in shown:
+            print(f"      {sid}  {titles.get(sid, '')}".rstrip())
+        hidden = len(sources) - len(shown)
+        if hidden > 0:
+            print(f"      ... and {hidden} more (--all-sources lists every source)")
+        print()
     return 0
 
 

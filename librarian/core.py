@@ -11,8 +11,6 @@ from __future__ import annotations
 import re
 from typing import NamedTuple
 
-import yaml
-
 # ---------------------------------------------------------------------------
 # Text search + filtering
 # ---------------------------------------------------------------------------
@@ -44,14 +42,93 @@ _STOP_WORDS = frozenset(
 )
 
 
-def match_text(entry: dict, query: str) -> bool:
-    """True if `query` appears anywhere in the entry (case-insensitive).
+def normalize_text(text: str) -> str:
+    """Lowercase ``text`` and collapse every run of whitespace to one space.
 
-    The entry is dumped to YAML so the search covers every nested field —
-    title, description, block contents, tags and docs alike.
+    Matching runs on this form so a line break, indentation or a double space
+    can never split a phrase the reader sees as contiguous.
     """
-    text = yaml.dump(entry, default_flow_style=False, allow_unicode=True).lower()
-    return query.lower() in text
+    return " ".join(text.lower().split())
+
+
+def _leaf_strings(value: object) -> list[str]:
+    """Every key and scalar value under ``value``, as plain strings, in order."""
+    if isinstance(value, dict):
+        out: list[str] = []
+        for key, item in value.items():
+            out.append(str(key))
+            out.extend(_leaf_strings(item))
+        return out
+    if isinstance(value, (list, tuple)):
+        return [s for item in value for s in _leaf_strings(item)]
+    if value is None:
+        return []
+    return [str(value)]
+
+
+def entry_text(entry: dict) -> str:
+    """The searchable text of an entry: every key and value, normalized.
+
+    Built from the entry's own values, never a YAML dump: yaml.dump wraps long
+    strings, writes a multiline value with an indented line as one
+    double-quoted string with literal ``\\n`` escapes, and doubles apostrophes
+    in single-quoted strings, each of which hides text the reader can see.
+    Keys are included so a block name (``ptr``, ``cpe``) still matches.
+    """
+    return normalize_text(" ".join(_leaf_strings(entry)))
+
+
+# A double-quoted phrase, or one bare word.
+_QUERY_TERM_RE = re.compile(r'"([^"]*)"|(\S+)')
+
+
+class ParsedQuery(NamedTuple):
+    """A search query split into the terms that must each match.
+
+    ``terms`` holds each bare word and each double-quoted phrase, normalized;
+    an entry matches when its text contains every term. ``phrase`` is the
+    whole query as one normalized phrase (quotes dropped), used to rank
+    entries that hold the words together. ``quoted`` is True when the query
+    contains any quoted phrase.
+    """
+
+    phrase: str
+    terms: tuple[str, ...]
+    quoted: bool
+
+
+def parse_query(query: str) -> ParsedQuery:
+    """Parse a free-text query.
+
+    Bare words match in any order, so a natural multi-word query finds an
+    entry whose words are not adjacent. A double-quoted phrase must appear as
+    written; quoted phrases and bare words can be mixed
+    (``"Jordan Avery" conference``). An unmatched quote is ignored.
+    """
+    terms: list[str] = []
+    quoted = False
+    for phrase_part, word in _QUERY_TERM_RE.findall(query):
+        if word:
+            term = normalize_text(word.strip('"'))
+        else:
+            quoted = True
+            term = normalize_text(phrase_part)
+        if term:
+            terms.append(term)
+    return ParsedQuery(" ".join(terms), tuple(terms), quoted)
+
+
+def text_matches(text: str, query: ParsedQuery) -> bool:
+    """True when normalized ``text`` holds every term of ``query``."""
+    return all(term in text for term in query.terms)
+
+
+def match_text(entry: dict, query: str) -> bool:
+    """True if every term of `query` appears in the entry (case-insensitive).
+
+    See :func:`parse_query` for how words and quoted phrases are matched.
+    """
+    return text_matches(entry_text(entry), parse_query(query))
 
 
 def filter_entries(
@@ -87,11 +164,9 @@ def filter_entries(
     Returns:
         The matching entries, in input order.
     """
+    parsed = parse_query(query) if query else None
     results = []
     for entry in activities:
-        if query and not match_text(entry, query):
-            continue
-
         entry_date = entry.get("date", "") or ""
         if after and entry_date < after:
             continue
@@ -128,6 +203,11 @@ def filter_entries(
             # partial-match ergonomics.
             if wanted not in actual:
                 continue
+
+        # The text match runs last: building an entry's text is the costly
+        # step, and the cheap filters above skip it for most entries.
+        if parsed is not None and not text_matches(entry_text(entry), parsed):
+            continue
 
         results.append(entry)
     return results
